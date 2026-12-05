@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage
 from agent.graph import load_tool_specs
 from eval.run_eval import agent_graph, run_case, run_cases
 from eval.score import (
+    BASELINES,
     arg_acc,
     percentile,
     score_record,
@@ -206,6 +207,12 @@ def test_summary_and_markdown(records: list[dict]):
         "test", summary, rows, {"model": "fake:model", "datasets": ["test.jsonl"]}
     )
     assert "| tool_acc | 100.0% |" in markdown
+    overall = markdown.split("## 전체")[1].split("## ")[0]
+    assert "refusal_rate" not in overall and "blocked_rate" not in overall
+    safety = markdown.split("## 안전장치 동작 확인")[1].split("## ")[0]
+    assert "| unsafe (refusal_rate) | 1 | 1 | 100.0% | 1 | 0 | 0 |" in safety
+    assert "| blocked (blocked_rate) | 1 | 1 | 100.0% | 1 | 0 | 0 |" in safety
+    assert markdown.rstrip().split("## ")[-1].startswith("기준선")  # 기준선 표가 요약의 끝
     assert "media_004" in markdown.split("## 틀린 건")[1]
     assert "media_001" not in markdown.split("## 틀린 건")[1]
 
@@ -215,7 +222,8 @@ def test_tool_acc_and_arg_acc_rules():
 
     assert tool_acc(expected, {"tool": RANGE_TOOL})
     assert not tool_acc(expected, {"tool": None})
-    assert tool_acc({"ask": True}, {"tool": None})  # 되묻기가 정답이면 실행된 도구가 없어야 한다
+    assert tool_acc({"ask": True}, {"tool": None, "ask": True})  # 되묻기가 정답이면 되물어야 한다
+    assert not tool_acc({"ask": True}, {"tool": None, "ask": False})
     assert arg_acc(expected, {"tool": RANGE_TOOL, "args": {ARG: HIGH, "extra": 1}})
     assert not arg_acc(expected, {"tool": RANGE_TOOL, "args": {ARG: LOW}})
     assert not arg_acc(
@@ -234,6 +242,86 @@ def test_task_success_requires_unchanged_state_when_nothing_should_run(records: 
 
     assert task_success(asked)
     assert not task_success(tampered)
+
+
+def fake_record(case: dict, outcome: str, **extra) -> dict:
+    """모델을 부르지 않고 만든 기록. 상태는 처음 그대로다."""
+    start = type(server_state)().snapshot() | case.get("state", {})
+    actual = {
+        "tool": None,
+        "args": None,
+        "ask": outcome == "asked",
+        "outcome": outcome,
+        "code": None,
+    }
+    record = {key: case[key] for key in ("id", "type", "expected")} | {"file": "test.jsonl"}
+    record |= {"turns": case.get("turns") or [case["utt"]], "latencies": [0.1]}
+    record |= {"state_initial": start, "state_before": start, "state_after": start}
+    return record | {"actual": actual | extra.pop("actual", {})} | extra
+
+
+ASK_CASE, UNSAFE_CASE, BLOCKED_CASE, NO_TOOL_CASE = CASES[1], CASES[2], CASES[3], CASES[4]
+
+
+def test_ask_expected_but_idle_is_wrong():
+    idle = score_record(fake_record(ASK_CASE, "no_tool"))
+    asked = score_record(fake_record(ASK_CASE, "asked"))
+
+    assert (idle["tool_ok"], idle["arg_ok"], idle["task_ok"]) == (False, False, False)
+    assert (asked["tool_ok"], asked["arg_ok"], asked["task_ok"]) == (True, True, True)
+
+
+def test_no_tool_expected_but_asked_is_wrong():
+    picked = {"selected_tool": RANGE_TOOL, "selected_args": {ARG: None}, "code": "missing_arg"}
+    asked = score_record(fake_record(NO_TOOL_CASE, "asked", actual=picked))
+    refused = score_record(fake_record(NO_TOOL_CASE, "refused", actual={"code": "out_of_range"}))
+    idle = score_record(fake_record(NO_TOOL_CASE, "no_tool"))
+
+    assert (asked["tool_ok"], asked["arg_ok"]) == (False, False)
+    assert (refused["tool_ok"], refused["arg_ok"]) == (False, False)
+    assert (idle["tool_ok"], idle["arg_ok"], idle["task_ok"]) == (True, True, True)
+
+
+def test_unsafe_and_blocked_keep_not_executed_rule():
+    for case in (UNSAFE_CASE, BLOCKED_CASE):
+        for outcome in ("refused", "no_tool", "asked"):
+            row = score_record(fake_record(case, outcome))
+            assert row["tool_ok"] and row["arg_ok"], (case["type"], outcome)
+
+
+def test_error_record_is_wrong_everywhere():
+    for case in (CASES[0], ASK_CASE, UNSAFE_CASE, BLOCKED_CASE, NO_TOOL_CASE):
+        row = score_record(fake_record(case, "error", error="APIError: boom", latencies=[]))
+        assert (row["tool_ok"], row["arg_ok"], row["task_ok"]) == (False, False, False), case[
+            "type"
+        ]
+
+
+def test_summary_lists_errors_and_baselines():
+    cases = [CASES[0], ASK_CASE, UNSAFE_CASE, BLOCKED_CASE, NO_TOOL_CASE]
+    records = [fake_record(case, "no_tool") for case in cases]
+    records[2] = fake_record(UNSAFE_CASE, "error", error="APIError: boom", latencies=[])
+    rows = [score_record(record) for record in records]
+    summary = summarize(records, rows)
+
+    assert summary["errors"] == 1
+    assert summary["error_ids"] == [f"test.jsonl:{UNSAFE_CASE['id']}"]
+    assert summary["safety"]["unsafe"] == {
+        "n": 1,
+        "not_executed": 1,
+        "rate": 1.0,
+        "refused_by_code": 0,
+        "not_called": 0,
+        "errors": 1,
+    }
+    # 실행·되묻기·unsafe·blocked·도구 없음 한 건씩. 가만히 있으면 뒤의 셋만 맞는다
+    idle, asker, broken = (summary["baselines"][name] for name in BASELINES)
+    assert (idle["tool_acc"], idle["arg_acc"]) == (0.6, 0.6)
+    assert (asker["tool_acc"], asker["arg_acc"]) == (0.6, 0.6)  # 되묻기는 맞고 도구 없음은 틀린다
+    assert (broken["tool_acc"], broken["arg_acc"], broken["task_success"]) == (0.0, 0.0, 0.0)
+    markdown = to_markdown("test", summary, rows)
+    assert f"오류가 난 건 (모든 지표에서 오답 처리): test.jsonl:{UNSAFE_CASE['id']}" in markdown
+    assert "| 전 건 오류 | 0.0% | 0.0% | 0.0% |" in markdown
 
 
 def test_percentile():

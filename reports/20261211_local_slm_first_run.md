@@ -2,22 +2,25 @@
 
 - 날짜: 2026-12-11
 - 작성자: yunseo-jg (실행과 초안 작성에 Claude Code 사용)
-- 관련 이슈/PR: 이 PR
+- 관련 이슈/PR: #34
 
 로컬 모델을 처음 돌린 결과다. 프롬프트와 도구 정의는 클라우드 모델에 쓰던 그대로이고(main `f2d5738`),
 로컬 모델에 맞춘 수정은 하지 않았다. 바뀐 것은 Ollama 호출 설정(thinking 끔, 컨텍스트 길이 8,192)뿐이다.
 
-> **gpt-4o-mini 는 아직 실행하지 않았다** (이 장비의 `.env` 에 OpenAI API 키가 들어오기를 기다리는 중).
-> 아래 표에는 로컬 3개만 있고, 실행하면 같은 표에 추가한다. 참고로 main 에서 gpt-4o-mini 의 수정용 정답률은
-> 89.4% (3회, 89.1~90.0)로 알려져 있다. 이 장비에서 다시 잰 값은 아니다.
+> **gpt-4o-mini 는 OpenAI API 키 문제(인증 실패)로 아직 실행하지 못했다.** 이 리포트에는 로컬 3개만 있고,
+> 키가 해결되면 별도 PR 로 같은 표에 추가한다. 참고로 main 에서 gpt-4o-mini 의 수정용 정답률은 89.4% (3회, 89.1~90.0)로
+> 알려져 있다. 이 장비에서 다시 잰 값은 아니다.
+>
+> 수정용 실행의 건별 채점표: `reports/data/20261211_194909_ollama-qwen3.5-2b-q4_K_M.csv`,
+> `reports/data/20261211_200442_ollama-qwen3.5-4b.csv`, `reports/data/20261211_201932_ollama-gemma4-e4b.csv`
 
 ## 조건
 
 | 항목 | 값 |
 |------|----|
-| 모델 (이름:태그, 양자화) | `qwen3.5:2b-q4_K_M` Q4_K_M (1.9B) / `qwen3.5:4b` Q4_K_M (4.2B) / `gemma4:e4b` Q4_K_M (7.5B) / `gpt-4o-mini` (클라우드, 양자화 해당 없음) |
+| 모델 (이름:태그, 양자화) | `qwen3.5:2b-q4_K_M` Q4_K_M (1.9B) / `qwen3.5:4b` Q4_K_M (4.2B) / `gemma4:e4b` Q4_K_M (7.5B) |
 | 모델 digest (Ollama) | `1e2d21a4f03a` / `d8b0f5e9760c` / `dc35e8d9c606` |
-| 실행 환경 | Ollama 0.40.21 로컬 (langchain-ollama 1.1.0), gpt-4o-mini 는 OpenAI API |
+| 실행 환경 | Ollama 0.40.21 로컬 (langchain-ollama 1.1.0) |
 | 네트워크 차단 여부 | 아니오 (차단하지 않고 실행. 로컬 모델 추론은 localhost 로만 호출) |
 | 장비 | AMD Ryzen 5 3500 6-Core / RAM 8GB / NVIDIA GeForce RTX 3080 10GB (드라이버 560.94) / Windows 10 |
 | 평가셋 | 수정용: `eval/data/*.jsonl` 16개 파일 110건 129턴 (`f2d5738`) / 채점용: `holdout_v1.jsonl` 133건 154턴 (레포 밖 파일. 내용과 건별 결과는 싣지 않는다) |
@@ -133,11 +136,12 @@
 - 모든 모델이 함께 틀린 문항 1개, 어느 한 모델이라도 틀린 문항 1개
 - 두 모델이 함께 틀린 문항 수: qwen3.5:2b & qwen3.5:4b: 1, qwen3.5:2b & gemma4:e4b: 1, qwen3.5:4b & gemma4:e4b: 1
 
-로컬 세 모델은 같은 문항 1개를 3회 모두 틀렸다(그래서 셋 다 80.0%). gpt-4o-mini 는 아직 실행하지 않아 비교하지 못했다.
+로컬 세 모델은 같은 문항 1개를 3회 모두 틀렸다(그래서 셋 다 80.0%). gpt-4o-mini 도 같은 문항을 틀리는지는 실행한 뒤에 채운다.
 
 ## 로컬 모델에서 나타난 문제
 
-건수와 예시는 모두 수정용 기록에서 뽑았다.
+건수와 예시는 모두 수정용 기록에서 뽑았다. gpt-4o-mini 를 같은 조건으로 돌리지 못했으므로, 아래 문제가 로컬 모델에서만
+나타나는지는 아직 확인하지 못했다.
 
 | 문제 (수정용, 3회 합계 턴 수 / 문항 수) | qwen3.5:2b | qwen3.5:4b | gemma4:e4b |
 |------|------|------|------|
@@ -414,3 +418,11 @@ uv run python scripts/summarize_first_run.py --model <이름> <수정용.jsonl> 
 ```
 
 표의 원본 숫자는 `reports/data/20261211_local_slm_first_run.json` 에 있다 (채점용은 요약 숫자만).
+
+수정용 실행의 건별 채점표 (`eval/score.py` 출력, 110건 × 3회 = 330줄. 채점용 실행의 채점표는 만들지 않았다):
+
+- qwen3.5:2b-q4_K_M: `reports/data/20261211_194909_ollama-qwen3.5-2b-q4_K_M.csv`
+- qwen3.5:4b: `reports/data/20261211_200442_ollama-qwen3.5-4b.csv`
+- gemma4:e4b: `reports/data/20261211_201932_ollama-gemma4-e4b.csv`
+
+qwen3.5:2b 의 채점표는 `final_answer` 칸에 끝나지 않은 출력(4턴)이 그대로 들어 있어 파일이 크고 칸 안에 줄바꿈이 있다.

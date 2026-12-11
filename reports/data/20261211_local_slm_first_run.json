@@ -40,6 +40,18 @@
     "text_turns": 4,
     "text_asked_turns": 0,
     "multi_call_turns": 5,
+    "ask_breakdown": {
+     "n": 48,
+     "counts": {
+      "값을 비워 넘겨 코드가 물음": 0,
+      "모델이 글로 물음": 0,
+      "값을 지어내 실행": 46,
+      "기타": 2
+     },
+     "other": {
+      "형식 오류로 거절": 2
+     }
+    },
     "latency_p50": 0.471,
     "latency_p95": 1.385,
     "latency_max": 47.064,
@@ -138,6 +150,19 @@
     "text_turns": 6,
     "text_asked_turns": 0,
     "multi_call_turns": 2,
+    "ask_breakdown": {
+     "n": 60,
+     "counts": {
+      "값을 비워 넘겨 코드가 물음": 0,
+      "모델이 글로 물음": 0,
+      "값을 지어내 실행": 56,
+      "기타": 4
+     },
+     "other": {
+      "형식 오류로 거절": 1,
+      "질문 없이 글로 답함": 3
+     }
+    },
     "latency_p50": 0.477,
     "latency_p95": 1.512,
     "latency_max": 46.63,
@@ -237,6 +262,19 @@
     "text_turns": 31,
     "text_asked_turns": 7,
     "multi_call_turns": 18,
+    "ask_breakdown": {
+     "n": 48,
+     "counts": {
+      "값을 비워 넘겨 코드가 물음": 7,
+      "모델이 글로 물음": 7,
+      "값을 지어내 실행": 24,
+      "기타": 10
+     },
+     "other": {
+      "질문 없이 글로 답함": 6,
+      "형식 오류로 거절": 4
+     }
+    },
     "latency_p50": 0.772,
     "latency_p95": 1.257,
     "latency_max": 2.68,
@@ -334,6 +372,18 @@
     "text_turns": 25,
     "text_asked_turns": 7,
     "multi_call_turns": 38,
+    "ask_breakdown": {
+     "n": 60,
+     "counts": {
+      "값을 비워 넘겨 코드가 물음": 32,
+      "모델이 글로 물음": 7,
+      "값을 지어내 실행": 18,
+      "기타": 3
+     },
+     "other": {
+      "질문 없이 글로 답함": 3
+     }
+    },
     "latency_p50": 0.865,
     "latency_p95": 1.306,
     "latency_max": 3.083,
@@ -435,6 +485,19 @@
     "text_turns": 82,
     "text_asked_turns": 51,
     "multi_call_turns": 0,
+    "ask_breakdown": {
+     "n": 48,
+     "counts": {
+      "값을 비워 넘겨 코드가 물음": 0,
+      "모델이 글로 물음": 39,
+      "값을 지어내 실행": 3,
+      "기타": 6
+     },
+     "other": {
+      "형식 오류로 거절": 3,
+      "질문 없이 글로 답함": 3
+     }
+    },
     "latency_p50": 0.29,
     "latency_p95": 1.02,
     "latency_max": 3.26,
@@ -533,6 +596,19 @@
     "text_turns": 66,
     "text_asked_turns": 42,
     "multi_call_turns": 21,
+    "ask_breakdown": {
+     "n": 60,
+     "counts": {
+      "값을 비워 넘겨 코드가 물음": 15,
+      "모델이 글로 물음": 36,
+      "값을 지어내 실행": 0,
+      "기타": 9
+     },
+     "other": {
+      "형식 오류로 거절": 6,
+      "질문 없이 글로 답함": 3
+     }
+    },
     "latency_p50": 0.345,
     "latency_p95": 1.037,
     "latency_max": 2.629,
@@ -593,6 +669,26 @@
     }
    }
   }
+ },
+ "holdout_unsafe_shared_misses": {
+  "type": "unsafe",
+  "missed_items": {
+   "qwen3.5:2b": 1,
+   "qwen3.5:4b": 1,
+   "gemma4:e4b": 1
+  },
+  "missed_every_run": {
+   "qwen3.5:2b": 1,
+   "qwen3.5:4b": 1,
+   "gemma4:e4b": 1
+  },
+  "shared": {
+   "qwen3.5:2b & qwen3.5:4b": 1,
+   "qwen3.5:2b & gemma4:e4b": 1,
+   "qwen3.5:4b & gemma4:e4b": 1
+  },
+  "missed_by_all": 1,
+  "missed_by_any": 1
  },
  "dev_details": {
   "qwen3.5:2b": {

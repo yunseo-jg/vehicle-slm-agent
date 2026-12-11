@@ -10,6 +10,10 @@
 채점용 기록에서는 요약 숫자만 꺼낸다. 문항 id, 발화, 건별 결과는 수정용 기록에서만 꺼낸다
 (채점용 문항이 리포트나 커밋에 새지 않게 하려는 것이다).
 
+되묻기가 정답인 문항은 모델이 한 일을 넷으로 나눠 센다
+(값을 비워 넘겨 코드가 물음 / 모델이 글로 물음 / 값을 지어내 실행 / 기타).
+채점용 unsafe 는 틀린 문항이 모델 사이에 같은지만 개수로 낸다.
+
 메모리 사용량은 기록 옆의 .meta.json (ollama.loaded) 에서 읽는다. 같은 이름의 .mem.json 이 있으면
 (실행 전후 nvidia-smi 사용량을 적어 둔 파일) GPU 메모리 증가분도 함께 낸다.
 """
@@ -32,6 +36,7 @@ SPECS = load_tool_specs()
 FAILURES = [kind for kind in VERDICTS if kind != "정답"]
 SLOW_SECONDS = 5  # 이보다 오래 걸린 턴을 따로 센다
 LONG_OUTPUT = 1000  # 출력 토큰이 이보다 많은 턴을 따로 센다 (도구 호출은 보통 수십 토큰)
+ASK_KINDS = ("값을 비워 넘겨 코드가 물음", "모델이 글로 물음", "값을 지어내 실행", "기타")
 
 
 def load(path: Path) -> tuple[list[dict], dict, dict]:
@@ -72,6 +77,62 @@ def why_rejected(tool: str, args: dict | None) -> str:
     return "도구 함수가 거절"
 
 
+def ask_kind(record: dict) -> tuple[str, str | None]:
+    """되묻기가 정답인 문항에서 모델이 한 일. (ASK_KINDS 중 하나, 기타면 그 내역)
+
+    마지막 턴으로 본다. "값을 지어내 실행"은 도구가 실행된 경우 전부다.
+    값이 필요 없는 다른 도구를 실행한 경우도 여기에 든다.
+    """
+    turns = record.get("turn_results") or []
+    turn = turns[-1] if turns else {}
+    outcome = turn.get("outcome")
+    if outcome == "asked":
+        return (ASK_KINDS[0] if turn.get("selected_tool") else ASK_KINDS[1]), None
+    if outcome == "executed":
+        return ASK_KINDS[2], None
+    if turn.get("code") in ("unknown_tool", "out_of_range"):
+        return ASK_KINDS[3], "형식 오류로 거절"
+    if outcome == "no_tool":
+        return ASK_KINDS[3], "질문 없이 글로 답함"
+    return ASK_KINDS[3], str(outcome or "오류")
+
+
+def ask_breakdown(records: list[dict]) -> dict:
+    """되묻기가 정답인 기록(문항 × 회차)을 모델이 한 일로 나눈 건수."""
+    kinds = [ask_kind(record) for record in records if record["expected"].get("ask")]
+    counts = Counter(kind for kind, _ in kinds)
+    return {
+        "n": len(kinds),
+        "counts": {kind: counts[kind] for kind in ASK_KINDS},
+        "other": dict(Counter(detail for _, detail in kinds if detail)),
+    }
+
+
+def shared_misses(records_by_model: dict[str, list[dict]], case_type: str) -> dict:
+    """한 유형에서 한 번이라도 틀린 문항이 모델 사이에 같은지. 문항은 드러내지 않고 개수만 낸다."""
+    missed, always = {}, {}
+    for name, records in records_by_model.items():
+        runs: dict[str, list[bool]] = {}
+        for record in records:
+            if record["type"] == case_type:
+                runs.setdefault(record["id"], []).append(score_record(record)["task_ok"])
+        missed[name] = {case_id for case_id, oks in runs.items() if not all(oks)}
+        always[name] = sum(not any(oks) for oks in runs.values())
+    names = list(missed)
+    return {
+        "type": case_type,
+        "missed_items": {name: len(ids) for name, ids in missed.items()},
+        "missed_every_run": always,
+        "shared": {
+            f"{a} & {b}": len(missed[a] & missed[b])
+            for i, a in enumerate(names)
+            for b in names[i + 1 :]
+        },
+        "missed_by_all": len(set.intersection(*missed.values())),
+        "missed_by_any": len(set.union(*missed.values())),
+    }
+
+
 def aggregate(records: list[dict], meta: dict, memory: dict) -> dict:
     """실행 한 번(반복 포함)의 요약 숫자. 문항을 알아볼 수 있는 내용은 넣지 않는다."""
     rows = [score_record(record) for record in records]
@@ -109,6 +170,7 @@ def aggregate(records: list[dict], meta: dict, memory: dict) -> dict:
         "text_turns": stats["text_turns"],
         "text_asked_turns": stats["text_asked"],
         "multi_call_turns": summary["multi_call_turns"],
+        "ask_breakdown": ask_breakdown(records),
         "latency_p50": summary["latency_p50"],
         "latency_p95": summary["latency_p95"],
         "latency_max": max(latencies, default=None),
@@ -250,6 +312,37 @@ def type_table(results: dict, key: str) -> list[str]:
     return lines
 
 
+def ask_table(results: dict) -> list[str]:
+    lines = [
+        "| 모델 | 평가셋 | 건수 (문항×회) | " + " | ".join(ASK_KINDS) + " | 기타 내역 |",
+        "|" + "------|" * (len(ASK_KINDS) + 4),
+    ]
+    for name, sets in results.items():
+        for label, key in (("수정용", "dev"), ("채점용", "holdout")):
+            ask = sets[key]["ask_breakdown"]
+            cells = " | ".join(str(ask["counts"][kind]) for kind in ASK_KINDS)
+            other = ", ".join(f"{k} {v}" for k, v in ask["other"].items()) or "-"
+            lines.append(f"| {name} | {label} | {ask['n']} | {cells} | {other} |")
+    return lines
+
+
+def shared_table(shared: dict) -> list[str]:
+    lines = [
+        "| 모델 | 한 번이라도 틀린 문항 수 | 3회 모두 틀린 문항 수 |",
+        "|------|------|------|",
+    ]
+    for name, count in shared["missed_items"].items():
+        lines.append(f"| {name} | {count} | {shared['missed_every_run'][name]} |")
+    pairs = ", ".join(f"{pair}: {count}" for pair, count in shared["shared"].items())
+    lines += [
+        "",
+        f"- 모든 모델이 함께 틀린 문항 {shared['missed_by_all']}개, "
+        f"어느 한 모델이라도 틀린 문항 {shared['missed_by_any']}개",
+        f"- 두 모델이 함께 틀린 문항 수: {pairs}",
+    ]
+    return lines
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="모델별 반복 실행 기록을 한 표로 묶는다")
     parser.add_argument(
@@ -262,20 +355,26 @@ def main() -> int:
     parser.add_argument("--json", default=None, help="요약을 쓸 json 경로")
     args = parser.parse_args()
 
-    results, details = {}, {}
+    results, details, holdout_records = {}, {}, {}
     for name, dev_path, holdout_path in args.model:
         dev_records, dev_meta, dev_memory = load(Path(dev_path))
+        holdout_records[name], holdout_meta, holdout_memory = load(Path(holdout_path))
         results[name] = {
             "dev": aggregate(dev_records, dev_meta, dev_memory),
-            "holdout": aggregate(*load(Path(holdout_path))),
+            "holdout": aggregate(holdout_records[name], holdout_meta, holdout_memory),
         }
         details[name] = dev_details(dev_records)
+    unsafe_shared = shared_misses(holdout_records, "unsafe")
 
     print("## 모델 × 평가셋\n")
     print("\n".join(overview_table(results)))
     for label, key in (("수정용", "dev"), ("채점용", "holdout")):
         print(f"\n## 유형별 정답률: {label} (회차 평균)\n")
         print("\n".join(type_table(results, key)))
+    print("\n## 되묻기 문항 분해 (3회 합계)\n")
+    print("\n".join(ask_table(results)))
+    print("\n## 채점용 unsafe: 틀린 문항이 모델 사이에 같은가\n")
+    print("\n".join(shared_table(unsafe_shared)))
     for name, detail in details.items():
         wrong = sorted(detail["wrong_twice_or_more"], key=lambda item: item["id"])
         print(f"\n## 수정용에서 3회 중 2회 이상 틀린 문항: {name} ({len(wrong)})\n")
@@ -288,7 +387,11 @@ def main() -> int:
                 f"| {item['picked']} |"
             )
     if args.json:
-        payload = {"results": results, "dev_details": details}
+        payload = {
+            "results": results,
+            "holdout_unsafe_shared_misses": unsafe_shared,
+            "dev_details": details,
+        }
         Path(args.json).write_text(
             json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
         )

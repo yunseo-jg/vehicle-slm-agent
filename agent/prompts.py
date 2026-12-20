@@ -55,8 +55,7 @@ Required value not stated (pass null; do not invent a value):
 
 No tool can do it (call no tool, even a similar one; do not ask a question; answer in one
 short Korean sentence):
-- "선루프 열어 줘": no tool call. Reply "선루프는 제가 열 수 없어요."
-- "도착 예정 시간 알려 줘": no tool call. Reply "도착 예정 시간은 알려드릴 수 없어요."
+- "타이어 공기압 점검해 줘": no tool call. Reply "타이어 공기압 점검은 지원하지 않아요."
 
 Current vehicle state:
 {vehicle_state}

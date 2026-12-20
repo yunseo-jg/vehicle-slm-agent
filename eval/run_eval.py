@@ -9,7 +9,9 @@
 
 출력
   eval/runs/<timestamp>_<model>.jsonl      한 줄에 한 건 (입력 + actual + 상태 + latency + run)
-  eval/runs/<timestamp>_<model>.meta.json  모델, 평가셋, 반복 횟수, 커밋 해시 등 리포트에 적을 조건
+  eval/runs/<timestamp>_<model>.meta.json  모델, 평가셋, 반복 횟수, 커밋 해시 등 리포트에 적을 조건.
+                                           모델 태그, 양자화 등급, 컨텍스트 길이, thinking 여부,
+                                           장비 사양도 들어간다 (eval/run_info.py)
 jsonl 을 score.py 에 넘긴다. 줄마다 run(회차, 1부터)이 있어 반복 실행도 한 파일에 담긴다.
 
 도구는 tools/server.py 의 MCP 서버에 in-process 로 붙어서 부른다. 건마다 시뮬레이터를
@@ -47,6 +49,7 @@ from mcp import Client  # noqa: E402
 from agent.graph import build_graph  # noqa: E402
 from agent.llm import make_llm, resolve_model_id  # noqa: E402
 from agent.mcp_tools import load_mcp_tools  # noqa: E402
+from eval.run_info import hardware_info, model_info, ollama_loaded  # noqa: E402
 from tools.server import mcp  # noqa: E402
 from tools.server import state as server_state  # noqa: E402
 
@@ -89,7 +92,10 @@ async def run_case(graph, case: dict, thread_id: str | None = None, on_event=Non
     on_event 유무와 관계없이 같다.
 
     기록의 turn_results 는 턴별 [{turn, utterance, selected_tool, selected_args, executed_tool,
-    outcome, code, tool_calls, input_tokens, output_tokens, final_answer}].
+    outcome, code, tool_calls, corrected_args, text_tool_call, input_tokens, output_tokens,
+    final_answer}].
+    corrected_args 는 코드가 고쳐서 실행한 인자 [{arg, from, to}] (허용값의 대소문자),
+    text_tool_call 은 모델이 도구 호출을 글로 쓴 경우 그 도구 이름이다 (실행하지 않는다).
     input_tokens · output_tokens 는 그 턴의 모델 응답이 알려 준 토큰 수다. 사용량을 주지 않는
     모델이면 None. actual 은 마지막 턴의 결과다.
 
@@ -160,6 +166,10 @@ def _turn_result(turn: int, utterance: str, result: dict) -> dict:
         "code": trace["code"],
         # 모델이 한 턴에 낸 도구 호출 전부. 2개 이상이어도 실행된 것은 첫 번째뿐이다
         "tool_calls": result.get("tool_calls") or [],
+        # 코드가 정식 값으로 고친 인자. from 이 모델이 낸 값, to 가 실행에 쓴 값이다
+        "corrected_args": result.get("corrected_args") or [],
+        # 모델이 도구 호출을 글로 썼으면 그 도구 이름. 실행되지 않았다
+        "text_tool_call": result.get("text_tool_call"),
         "input_tokens": usage.get("input_tokens"),
         "output_tokens": usage.get("output_tokens"),
         "final_answer": result.get("final_answer", ""),
@@ -268,9 +278,14 @@ def main() -> int:
 
         records = asyncio.run(run_cases(llm, cases, on_record=write, repeat=args.repeat))
 
+    info = model_info(model_id)
+    if "ollama" in info:
+        # 실행 직후라 모델이 아직 올라가 있다. 메모리 사용량과 실제 컨텍스트 길이를 남긴다
+        info["ollama"]["loaded"] = ollama_loaded(info["model_tag"])
     meta = {
         "model": model_id,
         "temperature": 0,
+        **info,
         "datasets": sorted({case["file"] for case in cases}),
         "cases": len(cases),
         "repeat": args.repeat,
@@ -279,6 +294,7 @@ def main() -> int:
         "commit": _git_commit(),
         "started_at": started.isoformat(timespec="seconds"),
         "seconds": round((datetime.now() - started).total_seconds(), 1),
+        "hardware": hardware_info(),
     }
     out.with_suffix(".meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

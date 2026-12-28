@@ -32,6 +32,8 @@ KUBIG 26-2 컨퍼런스 프로젝트 (팀 03즈) / 2026.09-2026.12
 | qwen3.5:4b | 75.2% | 77.7% | 82.2% |
 | qwen3.5:2b | 47.9% | 50.4% | 54.4% |
 
+- 1차는 수정 전 채점 기준과 채점용 첫 판 기준이며 다시 채점하지 않았다. 2차와 최종은 같은 평가셋, 같은 채점 기준이다.
+
 자세한 내용: [최종 실행 리포트](reports/20261221_local_slm_final_run.md), [1차 오답 분석](reports/20261215_local_slm_first_run_analysis.md)
 
 ## 만든 것
@@ -41,7 +43,7 @@ KUBIG 26-2 컨퍼런스 프로젝트 (팀 03즈) / 2026.09-2026.12
 | 1 | 기능 사전 | `ontology/` | 차량 기능을 정의한 파일 하나(`vehicle.yaml`, COVESA VSS 6.0 기준). 도구 스키마와 시뮬레이터 초기 상태를 여기서 생성 |
 | 2 | MCP 도구 서버, 시뮬레이터 | `tools/`, `sim/` | 4개 영역(공조, 미디어, 내비, 차량 설정) 도구 17개. 실제 차량 대신 상태 값을 변경 |
 | 3 | LangGraph 에이전트 | `agent/` | 도구 선택 → 검증 → 실행 → 응답. 멀티턴 지원 |
-| 4 | 평가셋, 자동 채점 | `eval/` | 243문항, 실행 결과와 차량 상태로 채점 |
+| 4 | 평가셋, 자동 채점 | `eval/` | 243문항 (저장소에는 수정용 110건), 실행 결과와 차량 상태로 채점 |
 | 5 | 검수 대시보드 | `dashboard/` | 요청 한 건의 처리 과정과 차량 상태 변화를 화면으로 확인 |
 
 ## 동작 구조
@@ -53,7 +55,7 @@ KUBIG 26-2 컨퍼런스 프로젝트 (팀 03즈) / 2026.09-2026.12
 [agent/graph.py]  LangGraph
             tool_select → validate → execute → respond
                               │          │
-                     실행 전 검사         │  MCP (stdio)
+                     실행 전 검사         │  MCP
                                          ▼
                                   [tools/server.py]  MCP 서버
                                         │
@@ -63,8 +65,9 @@ KUBIG 26-2 컨퍼런스 프로젝트 (팀 03즈) / 2026.09-2026.12
 
 - 모델 호출은 도구 선택 단계에서 1회, 이후 단계는 코드로 처리
 - 검증 순서: 목록에 없는 도구 → 실행 조건(전원, 속도) → 필수 인자 누락(되묻기) → 허용값과 범위
-- 완료, 거절, 되묻기 응답은 모델이 아니라 코드가 정해진 문장으로 작성
+- 실행 완료와 코드가 판단한 거절, 되묻기는 정해진 문장으로 응답. 모델이 도구를 고르지 않은 턴은 모델이 쓴 문장을 그대로 사용
 - 도구 정의는 코드에 직접 쓰지 않고 `ontology/vehicle.yaml`에서 생성
+- 도구 서버는 MCP(stdio)로 띄울 수 있고, 평가 실행기와 대시보드는 같은 도구를 프로세스 안에서 직접 호출
 
 ## 평가
 
@@ -104,6 +107,7 @@ make dashboard               # 검수 대시보드 http://localhost:8000
 평가 실행
 
 ```bash
+uv sync --extra local        # Ollama 모델로 평가할 때. 클라우드 모델은 --extra cloud
 ollama pull qwen3.5:4b
 uv run python eval/run_eval.py --dataset eval/data/*.jsonl --model ollama:qwen3.5:4b --repeat 3
 uv run python eval/score.py eval/runs/<결과>.jsonl
@@ -124,6 +128,7 @@ uv run python eval/score.py eval/runs/<결과>.jsonl
 ├── reports/           실험 결과. 날짜별 md와 표
 ├── scripts/           결과 요약, 재채점 스크립트
 ├── docs/              아키텍처 문서, 설계 결정 기록
+├── data/              원본 데이터를 두는 자리. raw/는 로컬 전용이라 저장소에는 빈 폴더와 안내문만 있음
 ├── tests/             기능 사전, 시뮬레이터, 채점기 테스트
 ├── AGENTS.md          AI 코딩 도구용 프로젝트 컨텍스트
 ├── CONTRIBUTING.md    브랜치, 커밋, PR, AI 도구 활용 규칙

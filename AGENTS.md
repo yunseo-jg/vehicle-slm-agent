@@ -12,7 +12,7 @@ AI 코딩 도구(Cursor, Claude Code, Codex, Copilot 등)가 이 레포에서 �
 
 - Python 3.11+, uv, ruff, pytest
 - LangGraph, langchain-mcp-adapters, MCP Python SDK 2.x (`mcp.server.mcpserver.MCPServer`. 1.x의 FastMCP 아님), PyYAML, Pydantic
-- 로컬 모델: Ollama. 트레이싱: Langfuse
+- 로컬 모델: Ollama
 - 차량 신호 이름: COVESA VSS 6.0
 
 ## 폴더 역할 (파일을 만들 위치)
